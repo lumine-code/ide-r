@@ -33,6 +33,26 @@ describe("ide-r runtime discovery", () => {
     expect(findOnPath("Rscript", { PATH: fixture.rootPath })).toBeNull();
   });
 
+  it("uses the first PATH runtime before searching standard installations", async () => {
+    const rHome = path.join(fixture.rootPath, "R-home");
+    const name = process.platform === "win32" ? "Rscript.exe" : "Rscript";
+    const onPath = path.join(fixture.rootPath, "bin", name);
+    const inHome = path.join(rHome, "bin", name);
+    for (const filename of [onPath, inHome]) {
+      fs.mkdirSync(path.dirname(filename), { recursive: true });
+      fs.writeFileSync(filename, "Rscript fixture", { mode: 0o755 });
+    }
+    const installed = spyOn(server, "runtimeCandidates").and.callThrough();
+    const context = resolutionContext({ rootPath: fixture.rootPath });
+    const selection = await server.resolveRuntime(context, "", { PATH: "bin", R_HOME: rHome });
+    expect(selection.path).toBe(onPath);
+    expect(installed).not.toHaveBeenCalled();
+
+    const fallback = await server.resolveRuntime(context, "", { PATH: "missing", R_HOME: rHome });
+    expect(fallback.path).toBe(inHome);
+    expect(installed).toHaveBeenCalledOnceWith({ PATH: "missing", R_HOME: rHome });
+  });
+
   it("describes current and historical R_HOME layouts on Windows and macOS", () => {
     const home = path.join(fixture.rootPath, "Rhome");
     const windows = server.runtimeCandidates({ R_HOME: home }, "win32");
