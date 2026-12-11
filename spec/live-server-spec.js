@@ -8,19 +8,18 @@ const {
   exerciseUnicodeRename,
 } = require("./helpers/exercise-server");
 
-const runtime = resolveLiveRuntime();
-const liveSuite = runtime ? describe : xdescribe;
-
-liveSuite("ide-r real languageserver protocol", () => {
-  let fixture, client, registration, originalTimeout;
-  beforeAll(() => {
+describe("ide-r real languageserver protocol", () => {
+  let runtime, fixture, client, registration, originalTimeout;
+  beforeAll(async () => {
     originalTimeout = jasmine.DEFAULT_TIMEOUT_INTERVAL;
     jasmine.DEFAULT_TIMEOUT_INTERVAL = 90000;
-  });
+    runtime = await resolveLiveRuntime();
+  }, 30000);
   afterAll(() => {
     jasmine.DEFAULT_TIMEOUT_INTERVAL = originalTimeout;
   });
   beforeEach(async () => {
+    if (!runtime) pending("The R languageserver prerequisites are not available.");
     jasmine.useRealClock();
     fixture = createProject();
     const main = (await lumine.packages.activatePackage("ide-r")).mainModule;
@@ -45,6 +44,7 @@ liveSuite("ide-r real languageserver protocol", () => {
     await client.start();
   });
   afterEach(async () => {
+    if (!fixture) return;
     await client?.stop();
     registration?.dispose();
     for (const key of ["serverPath", "libraryPath", "parseDelay", "diagnosticsDelay"])

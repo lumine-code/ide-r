@@ -1,7 +1,5 @@
 const { createProject, removeProject, position } = require("./helpers/project");
 const { resolveLiveRuntime } = require("./helpers/live-runtime");
-const runtime = resolveLiveRuntime();
-const liveSuite = runtime ? describe : xdescribe;
 
 const until = async (check, label) => {
   const deadline = Date.now() + 45000;
@@ -13,16 +11,18 @@ const until = async (check, label) => {
   throw new Error(`${label} timed out`);
 };
 
-liveSuite("ide-r actual editor service routing", () => {
-  let fixture, editor, paths, service, timeout;
-  beforeAll(() => {
+describe("ide-r actual editor service routing", () => {
+  let runtime, fixture, editor, paths, service, timeout;
+  beforeAll(async () => {
     timeout = jasmine.DEFAULT_TIMEOUT_INTERVAL;
     jasmine.DEFAULT_TIMEOUT_INTERVAL = 90000;
-  });
+    runtime = await resolveLiveRuntime();
+  }, 30000);
   afterAll(() => {
     jasmine.DEFAULT_TIMEOUT_INTERVAL = timeout;
   });
   beforeEach(async () => {
+    if (!runtime) pending("The R languageserver prerequisites are not available.");
     jasmine.useRealClock();
     fixture = createProject();
     paths = lumine.project.getPaths();
@@ -38,6 +38,7 @@ liveSuite("ide-r actual editor service routing", () => {
     editor.setGrammar(lumine.grammars.grammarForScopeName("source.r"));
   });
   afterEach(async () => {
+    if (!fixture) return;
     editor?.destroy();
     await lumine.packages.deactivatePackage("ide-r");
     await lumine.packages.deactivatePackage("ide");

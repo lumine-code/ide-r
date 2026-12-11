@@ -26,11 +26,11 @@ describe("ide-r runtime discovery", () => {
     await expectAsync(server.resolveRuntime(resolutionContext(), fixture.rootPath)).toBeRejected();
   });
 
-  it("finds an executable on PATH and skips directories", () => {
+  it("finds an executable on PATH and skips directories", async () => {
     const name = path.basename(process.execPath, path.extname(process.execPath));
-    expect(findOnPath(name, { PATH: path.dirname(process.execPath) })).toBeTruthy();
+    expect(await findOnPath(name, { PATH: path.dirname(process.execPath) })).toBeTruthy();
     fs.mkdirSync(path.join(fixture.rootPath, "Rscript"));
-    expect(findOnPath("Rscript", { PATH: fixture.rootPath })).toBeNull();
+    expect(await findOnPath("Rscript", { PATH: fixture.rootPath })).toBeNull();
   });
 
   it("uses the first PATH runtime before searching standard installations", async () => {
