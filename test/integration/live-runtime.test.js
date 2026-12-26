@@ -13,10 +13,7 @@ describe("ide-r live server prerequisites", () => {
     const probe = t.mock.method(
       childProcess,
       "spawnSync",
-      (
-        (value) => () =>
-          value
-      )({ status: 20 }),
+      globalThis.mockResult.value({ status: 20 }),
     );
     assert.equal(await resolveLiveRuntime({ R_LSP_PATH: "/Rscript" }), null);
     assert.ok(
@@ -29,14 +26,7 @@ describe("ide-r live server prerequisites", () => {
   });
 
   it("requires both the runtime and languageserver when integration CI requests them", async (t) => {
-    t.mock.method(
-      childProcess,
-      "spawnSync",
-      (
-        (value) => () =>
-          value
-      )({ status: 20 }),
-    );
+    t.mock.method(childProcess, "spawnSync", globalThis.mockResult.value({ status: 20 }));
     for (const requirement of ["REQUIRE_R_LSP", "REQUIRE_R_MANAGED_INSTALL"]) {
       await assert.rejects(resolveLiveRuntime({ PATH: "", [requirement]: "1" }), {
         message: /CI requires Rscript and the real R languageserver package/,
@@ -51,10 +41,7 @@ describe("ide-r live server prerequisites", () => {
     const probe = t.mock.method(
       childProcess,
       "spawnSync",
-      (
-        (value) => () =>
-          value
-      )({ status: 0 }),
+      globalThis.mockResult.value({ status: 0 }),
     );
     assert.equal(
       await resolveLiveRuntime({
@@ -74,10 +61,7 @@ describe("ide-r live server prerequisites", () => {
     const probe = t.mock.method(
       childProcess,
       "spawnSync",
-      (
-        (value) => () =>
-          value
-      )({
+      globalThis.mockResult.value({
         status: 1,
         stderr: "R initialization failed",
       }),
@@ -86,10 +70,7 @@ describe("ide-r live server prerequisites", () => {
       message: /R initialization failed/,
     });
     probe.mock.mockImplementation(
-      (
-        (value) => () =>
-          value
-      )({ status: null, error: new Error("probe timed out") }),
+      globalThis.mockResult.value({ status: null, error: new Error("probe timed out") }),
     );
     await assert.rejects(resolveLiveRuntime({ R_LSP_PATH: "/Rscript" }), {
       message: /probe timed out/,

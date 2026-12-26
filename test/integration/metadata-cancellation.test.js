@@ -85,10 +85,7 @@ describe("R metadata and installer lifetime", () => {
     const resolve = t.mock.method(
       server,
       "resolveRuntime",
-      (
-        (value) => async () =>
-          value
-      )({ path: marker }),
+      globalThis.mockResult.async({ path: marker }),
     );
     controller.abort(new Error("cancelled lookup"));
     await assert.rejects(server.latestServerVersion(context()), { message: "cancelled lookup" });
@@ -97,14 +94,7 @@ describe("R metadata and installer lifetime", () => {
   });
   it("does not launch after cancelled runtime resolution", async (t) => {
     const held = deferred();
-    t.mock.method(
-      server,
-      "resolveRuntime",
-      (
-        (value) => () =>
-          value
-      )(held.promise),
-    );
+    t.mock.method(server, "resolveRuntime", globalThis.mockResult.value(held.promise));
     const pending = server.latestServerVersion(context());
     controller.abort(new Error("cancelled resolution"));
     held.resolve({ path: marker });
@@ -113,20 +103,8 @@ describe("R metadata and installer lifetime", () => {
   });
   it("rejects a lookup process completing after cancellation", async (t) => {
     const held = deferred();
-    t.mock.method(
-      server,
-      "resolveRuntime",
-      (
-        (value) => async () =>
-          value
-      )({ path: marker }),
-    );
-    execute.mock.mockImplementation(
-      (
-        (value) => () =>
-          value
-      )(held.promise),
-    );
+    t.mock.method(server, "resolveRuntime", globalThis.mockResult.async({ path: marker }));
+    execute.mock.mockImplementation(globalThis.mockResult.value(held.promise));
     const pending = server.latestServerVersion(context());
     await conditionPromise(() => execute.mock.callCount() > 0);
     controller.abort(new Error("cancelled metadata"));
@@ -137,10 +115,7 @@ describe("R metadata and installer lifetime", () => {
     const resolve = t.mock.method(
       server,
       "resolveRuntime",
-      (
-        (value) => async () =>
-          value
-      )({ path: marker }),
+      globalThis.mockResult.async({ path: marker }),
     );
     execute.mock.mockImplementation(
       ((error) => async () => {
@@ -161,10 +136,7 @@ describe("R metadata and installer lifetime", () => {
     const resolve = t.mock.method(
       server,
       "resolveRuntime",
-      (
-        (value) => async () =>
-          value
-      )({ path: marker }),
+      globalThis.mockResult.async({ path: marker }),
     );
     const mkdir = t.mock.method(fs.promises, "mkdir", async () => {});
     execute.mock.mockImplementation(async () => installed);
@@ -181,10 +153,7 @@ describe("R metadata and installer lifetime", () => {
     const resolve = t.mock.method(
       server,
       "resolveRuntime",
-      (
-        (value) => () =>
-          value
-      )(held.promise),
+      globalThis.mockResult.value(held.promise),
     );
     const mkdir = t.mock.method(fs.promises, "mkdir", async () => {});
     execute.mock.mockImplementation(async () => installed);
@@ -199,22 +168,8 @@ describe("R metadata and installer lifetime", () => {
   });
   it("does not launch an installer after a delayed staging write is cancelled", async (t) => {
     const held = deferred();
-    t.mock.method(
-      server,
-      "resolveRuntime",
-      (
-        (value) => async () =>
-          value
-      )({ path: marker }),
-    );
-    const mkdir = t.mock.method(
-      fs.promises,
-      "mkdir",
-      (
-        (value) => () =>
-          value
-      )(held.promise),
-    );
+    t.mock.method(server, "resolveRuntime", globalThis.mockResult.async({ path: marker }));
+    const mkdir = t.mock.method(fs.promises, "mkdir", globalThis.mockResult.value(held.promise));
     execute.mock.mockImplementation(async () => installed);
     const task = installation();
     const pending = server.installServer(task);
@@ -226,14 +181,7 @@ describe("R metadata and installer lifetime", () => {
     assert.equal(execute.mock.callCount(), 0);
   });
   it("does not launch when a status callback cancels the installer", async (t) => {
-    t.mock.method(
-      server,
-      "resolveRuntime",
-      (
-        (value) => async () =>
-          value
-      )({ path: marker }),
-    );
+    t.mock.method(server, "resolveRuntime", globalThis.mockResult.async({ path: marker }));
     t.mock.method(fs.promises, "mkdir", async () => {});
     execute.mock.mockImplementation(async () => installed);
     const task = installation();
@@ -245,21 +193,9 @@ describe("R metadata and installer lifetime", () => {
   });
   it("does not return an installation record after process cancellation", async (t) => {
     const held = deferred();
-    t.mock.method(
-      server,
-      "resolveRuntime",
-      (
-        (value) => async () =>
-          value
-      )({ path: marker }),
-    );
+    t.mock.method(server, "resolveRuntime", globalThis.mockResult.async({ path: marker }));
     t.mock.method(fs.promises, "mkdir", async () => {});
-    execute.mock.mockImplementation(
-      (
-        (value) => () =>
-          value
-      )(held.promise),
-    );
+    execute.mock.mockImplementation(globalThis.mockResult.value(held.promise));
     const pending = server.installServer(installation());
     await conditionPromise(() => execute.mock.callCount() > 0);
     assert.equal(execute.mock.calls.at(-1).arguments[1].signal, controller.signal);
@@ -274,14 +210,7 @@ describe("R metadata and installer lifetime", () => {
       const ide = (await lumine.packages.activatePackage("ide")).mainModule;
       await lumine.packages.activatePackage("ide-r");
       server = require("../../lib/server");
-      t.mock.method(
-        server,
-        "resolveRuntime",
-        (
-          (value) => async () =>
-            value
-        )({ path: marker }),
-      );
+      t.mock.method(server, "resolveRuntime", globalThis.mockResult.async({ path: marker }));
       execute.mock.mockImplementation((_args, options) => {
         const promise = originalRun(
           process.execPath,

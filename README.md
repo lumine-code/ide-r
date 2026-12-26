@@ -37,6 +37,10 @@ The adapter serves plain R files. Notebook execution and kernel completions rema
 - `ide`: consumed to register R languageserver with the editor's language-server client.
 - `background-tips.provider`: provided to explain R intelligence independent of notebook kernels.
 
+## Testing
+
+The managed installation test downloads and installs the R languageserver package from CRAN in a temporary directory. Set `LUMINE_TEST_MANAGED_INSTALL=1` when running `npm test` locally to include it. The integration workflow enables this test with `REQUIRE_R_MANAGED_INSTALL`.
+
 ## Contributing
 
 Got ideas to make this package better, found a bug, or want to help add new features? Just drop your thoughts on GitHub. Any feedback is welcome!

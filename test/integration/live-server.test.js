@@ -90,49 +90,54 @@ describe("ide-r real languageserver protocol", () => {
     },
   );
 
-  if (process.env.REQUIRE_R_MANAGED_INSTALL)
-    it(
-      "installs CRAN languageserver into fresh staging and launches the managed copy",
-      { timeout: 600000 },
-      async (t) => {
-        if (!runtime) return t.skip("The R languageserver prerequisites are not available.");
+  it(
+    "installs CRAN languageserver into fresh staging and launches the managed copy",
+    {
+      timeout: 600000,
+      skip:
+        !process.env.REQUIRE_R_MANAGED_INSTALL &&
+        process.env.LUMINE_TEST_MANAGED_INSTALL !== "1" &&
+        "Set LUMINE_TEST_MANAGED_INSTALL=1 to download and install the R languageserver package from CRAN.",
+    },
+    async (t) => {
+      if (!runtime) return t.skip("The R languageserver prerequisites are not available.");
+      await client.stop();
+      const server = require("../../lib/server");
+      const staging = createProject();
+      const storagePath = path.join(staging.rootPath, "managed");
+      try {
+        const installed = await server.installServer(
+          {
+            storagePath,
+            api: { resolver: resolutionContext().resolver, setServerInstallationStatus() {} },
+          },
+          { serverPath: runtime, downloadMethod: process.env.R_LSP_DOWNLOAD_METHOD || "auto" },
+        );
+        assert.match(installed.version, /^\d+(?:\.\d+)+$/);
+        assert.equal(installed.module, path.join("library", "languageserver", "DESCRIPTION"));
+        lumine.config.set("ide-r.libraryPath", "");
+        await client.start({
+          modulePath: path.join(storagePath, installed.module),
+          version: installed.version,
+        });
+        client.open(fixture.uri, "r", fixture.text);
+        await client.waitFor(
+          () =>
+            client
+              .messages("textDocument/publishDiagnostics")
+              .some(({ params }) => params.uri === fixture.uri),
+          "managed R document parsing",
+        );
+        const formatted = await client.request("textDocument/formatting", {
+          textDocument: { uri: fixture.uri },
+          options: { tabSize: 2, insertSpaces: true },
+        });
+        assert.ok(formatted.length > 0);
+      } finally {
         await client.stop();
-        const server = require("../../lib/server");
-        const staging = createProject();
-        const storagePath = path.join(staging.rootPath, "managed");
-        try {
-          const installed = await server.installServer(
-            {
-              storagePath,
-              api: { resolver: resolutionContext().resolver, setServerInstallationStatus() {} },
-            },
-            { serverPath: runtime, downloadMethod: process.env.R_LSP_DOWNLOAD_METHOD || "auto" },
-          );
-          assert.match(installed.version, /^\d+(?:\.\d+)+$/);
-          assert.equal(installed.module, path.join("library", "languageserver", "DESCRIPTION"));
-          lumine.config.set("ide-r.libraryPath", "");
-          await client.start({
-            modulePath: path.join(storagePath, installed.module),
-            version: installed.version,
-          });
-          client.open(fixture.uri, "r", fixture.text);
-          await client.waitFor(
-            () =>
-              client
-                .messages("textDocument/publishDiagnostics")
-                .some(({ params }) => params.uri === fixture.uri),
-            "managed R document parsing",
-          );
-          const formatted = await client.request("textDocument/formatting", {
-            textDocument: { uri: fixture.uri },
-            options: { tabSize: 2, insertSpaces: true },
-          });
-          assert.ok(formatted.length > 0);
-        } finally {
-          await client.stop();
-          removeProject(staging.rootPath);
-        }
-      },
-    );
+        removeProject(staging.rootPath);
+      }
+    },
+  );
 });
 const { resolutionContext } = require("../../spec/helpers/server-resolution");

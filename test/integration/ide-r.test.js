@@ -85,10 +85,7 @@ describe("ide-r runtime discovery", () => {
     t.mock.method(
       server,
       "resolveRuntime",
-      (
-        (value) => async () =>
-          value
-      )({ path: process.execPath, kind: "executable" }),
+      globalThis.mockResult.async({ path: process.execPath, kind: "executable" }),
     );
     await assert.rejects(
       server.resolveServer(resolutionContext(), {
@@ -156,10 +153,7 @@ describe("ide-r runtime discovery", () => {
     t.mock.method(
       server,
       "resolveRuntime",
-      (
-        (value) => async () =>
-          value
-      )({ path: process.execPath, kind: "executable" }),
+      globalThis.mockResult.async({ path: process.execPath, kind: "executable" }),
     );
     const context = resolutionContext({ ...fixture, getManagedServer, resolver });
     await assert.rejects(
@@ -179,10 +173,7 @@ describe("ide-r runtime discovery", () => {
     t.mock.method(
       server,
       "resolveRuntime",
-      (
-        (value) => async () =>
-          value
-      )({ path: process.execPath, kind: "executable" }),
+      globalThis.mockResult.async({ path: process.execPath, kind: "executable" }),
     );
     await assert.rejects(
       server.installServer(
