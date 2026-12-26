@@ -53,10 +53,7 @@ describe("ide-r runtime discovery", () => {
 
     const fallback = await server.resolveRuntime(context, "", { PATH: "missing", R_HOME: rHome });
     assert.equal(fallback.path, inHome);
-    assert.deepEqual(
-      installed.mock.calls.map((call) => call.arguments),
-      [[{ PATH: "missing", R_HOME: rHome }]],
-    );
+    assert.deepEqual(globalThis.callArgs(installed), [[{ PATH: "missing", R_HOME: rHome }]]);
   });
 
   it("describes current and historical R_HOME layouts on Windows and macOS", () => {
