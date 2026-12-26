@@ -1,14 +1,16 @@
-const { resolutionContext, findOnPath } = require("./helpers/server-resolution");
+const { describe, beforeEach, afterEach, it, mock } = require("node:test");
+const assert = require("node:assert/strict");
+const { resolutionContext, findOnPath } = require("../../spec/helpers/server-resolution");
 const fs = require("node:fs");
 const path = require("node:path");
-const { createProject, removeProject } = require("./helpers/project");
+const { createProject, removeProject } = require("../../spec/helpers/project");
 
 describe("ide-r runtime discovery", () => {
   let fixture, server;
   beforeEach(async () => {
     fixture = createProject();
     await lumine.packages.activatePackage("ide-r");
-    server = require("../lib/server");
+    server = require("../../lib/server");
   });
   afterEach(async () => {
     await lumine.packages.deactivatePackage("ide-r");
@@ -16,24 +18,25 @@ describe("ide-r runtime discovery", () => {
   });
 
   it("prefers an explicit runtime and rejects invalid files before switching servers", async () => {
-    expect(
+    assert.equal(
       (await server.resolveRuntime(resolutionContext(), process.execPath, { PATH: "" }))?.path ??
         null,
-    ).toBe(process.execPath);
-    await expectAsync(
+      process.execPath,
+    );
+    await assert.rejects(
       server.resolveRuntime(resolutionContext(), path.join(fixture.rootPath, "missing")),
-    ).toBeRejected();
-    await expectAsync(server.resolveRuntime(resolutionContext(), fixture.rootPath)).toBeRejected();
+    );
+    await assert.rejects(server.resolveRuntime(resolutionContext(), fixture.rootPath));
   });
 
   it("finds an executable on PATH and skips directories", async () => {
     const name = path.basename(process.execPath, path.extname(process.execPath));
-    expect(await findOnPath(name, { PATH: path.dirname(process.execPath) })).toBeTruthy();
+    assert.ok(await findOnPath(name, { PATH: path.dirname(process.execPath) }));
     fs.mkdirSync(path.join(fixture.rootPath, "Rscript"));
-    expect(await findOnPath("Rscript", { PATH: fixture.rootPath })).toBeNull();
+    assert.equal(await findOnPath("Rscript", { PATH: fixture.rootPath }), null);
   });
 
-  it("uses the first PATH runtime before searching standard installations", async () => {
+  it("uses the first PATH runtime before searching standard installations", async (t) => {
     const rHome = path.join(fixture.rootPath, "R-home");
     const name = process.platform === "win32" ? "Rscript.exe" : "Rscript";
     const onPath = path.join(fixture.rootPath, "bin", name);
@@ -42,24 +45,29 @@ describe("ide-r runtime discovery", () => {
       fs.mkdirSync(path.dirname(filename), { recursive: true });
       fs.writeFileSync(filename, "Rscript fixture", { mode: 0o755 });
     }
-    const installed = spyOn(server, "runtimeCandidates").and.callThrough();
+    const installed = t.mock.method(server, "runtimeCandidates");
     const context = resolutionContext({ rootPath: fixture.rootPath });
     const selection = await server.resolveRuntime(context, "", { PATH: "bin", R_HOME: rHome });
-    expect(selection.path).toBe(onPath);
-    expect(installed).not.toHaveBeenCalled();
+    assert.equal(selection.path, onPath);
+    assert.equal(installed.mock.callCount(), 0);
 
     const fallback = await server.resolveRuntime(context, "", { PATH: "missing", R_HOME: rHome });
-    expect(fallback.path).toBe(inHome);
-    expect(installed).toHaveBeenCalledOnceWith({ PATH: "missing", R_HOME: rHome });
+    assert.equal(fallback.path, inHome);
+    assert.deepEqual(
+      installed.mock.calls.map((call) => call.arguments),
+      [[{ PATH: "missing", R_HOME: rHome }]],
+    );
   });
 
   it("describes current and historical R_HOME layouts on Windows and macOS", () => {
     const home = path.join(fixture.rootPath, "Rhome");
     const windows = server.runtimeCandidates({ R_HOME: home }, "win32");
-    expect(windows).toContain(path.join(home, "bin", "Rscript.exe"));
-    expect(windows).toContain(path.join(home, "bin", "x64", "Rscript.exe"));
-    expect(server.runtimeCandidates({}, "darwin")).toContain(
-      "/Library/Frameworks/R.framework/Resources/bin/Rscript",
+    assert.ok(windows.includes(path.join(home, "bin", "Rscript.exe")));
+    assert.ok(windows.includes(path.join(home, "bin", "x64", "Rscript.exe")));
+    assert.ok(
+      server
+        .runtimeCandidates({}, "darwin")
+        .includes("/Library/Frameworks/R.framework/Resources/bin/Rscript"),
     );
   });
 
@@ -67,31 +75,38 @@ describe("ide-r runtime discovery", () => {
     for (const version of ["R-4.6.1", "R-4.5.2", "R-4.10.0"])
       fs.mkdirSync(path.join(fixture.rootPath, "R", version), { recursive: true });
     const candidates = server.runtimeCandidates({ ProgramFiles: fixture.rootPath }, "win32");
-    expect(candidates[0]).toBe(path.join(fixture.rootPath, "R", "R-4.10.0", "bin", "Rscript.exe"));
+    assert.equal(candidates[0], path.join(fixture.rootPath, "R", "R-4.10.0", "bin", "Rscript.exe"));
   });
 
   it("adds a selected library without replacing existing user libraries", () => {
-    expect(server.libraryEnvironment("/selected", { R_LIBS: "existing" })).toEqual({
+    assert.deepEqual(server.libraryEnvironment("/selected", { R_LIBS: "existing" }), {
       R_LIBS: `/selected${path.delimiter}existing`,
     });
-    expect(server.libraryEnvironment("", {})).toEqual({});
+    assert.deepEqual(server.libraryEnvironment("", {}), {});
   });
-  it("rejects a broken selected library before probing a different installed package", async () => {
-    spyOn(server, "resolveRuntime").and.resolveTo({ path: process.execPath, kind: "executable" });
-    await expectAsync(
+  it("rejects a broken selected library before probing a different installed package", async (t) => {
+    t.mock.method(
+      server,
+      "resolveRuntime",
+      (
+        (value) => async () =>
+          value
+      )({ path: process.execPath, kind: "executable" }),
+    );
+    await assert.rejects(
       server.resolveServer(resolutionContext(), {
         libraryPath: path.join(fixture.rootPath, "missing-library"),
       }),
-    ).toBeRejected();
+    );
     const library = path.join(fixture.rootPath, "managed", "library");
     fs.mkdirSync(library, { recursive: true });
-    await expectAsync(
+    await assert.rejects(
       server.resolveServer(
         resolutionContext({
           managedServer: { modulePath: path.join(library, "languageserver", "DESCRIPTION") },
         }),
       ),
-    ).toBeRejected();
+    );
   });
 
   it("repairs only unsupported POSIX UTF-8 locales for native Windows R children", () => {
@@ -103,10 +118,10 @@ describe("ide-r runtime discovery", () => {
       R_LIBS: "existing",
     };
     const snapshot = { ...env };
-    expect(server.libraryEnvironment("", env, "win32")).toEqual({ LANG: "", LC_ALL: "" });
-    expect(server.libraryEnvironment("", env, "linux")).toEqual({});
-    expect(server.libraryEnvironment("", env, "darwin")).toEqual({});
-    expect(env).toEqual(snapshot);
+    assert.deepEqual(server.libraryEnvironment("", env, "win32"), { LANG: "", LC_ALL: "" });
+    assert.deepEqual(server.libraryEnvironment("", env, "linux"), {});
+    assert.deepEqual(server.libraryEnvironment("", env, "darwin"), {});
+    assert.deepEqual(env, snapshot);
   });
 
   it("does not mutate the process environment while selecting R child libraries and locales", () => {
@@ -117,51 +132,68 @@ describe("ide-r runtime discovery", () => {
       R_LIBS: process.env.R_LIBS,
     };
     server.libraryEnvironment("/selected", process.env, "win32");
-    for (const [key, value] of Object.entries(snapshot)) expect(process.env[key]).toBe(value);
+    for (const [key, value] of Object.entries(snapshot)) assert.equal(process.env[key], value);
   });
 
-  it("returns null when R is unavailable", async () => {
-    spyOn(server, "resolveRuntime").and.resolveTo(null);
-    expect(
+  it("returns null when R is unavailable", async (t) => {
+    t.mock.method(server, "resolveRuntime", async () => null);
+    assert.equal(
       await server.resolveServer(resolutionContext({ managedServer: null }), {
         serverPath: "",
         libraryPath: "",
       }),
-    ).toBeNull();
+      null,
+    );
   });
-  it("uses an explicit library without reading a corrupt managed installation", async () => {
-    const getManagedServer = jasmine
-      .createSpy("getManagedServer")
-      .and.throwError("Corrupt managed record");
+  it("uses an explicit library without reading a corrupt managed installation", async (t) => {
+    const getManagedServer = mock.fn(() => {
+      throw new Error("Corrupt managed record");
+    });
     const resolver = resolutionContext().resolver;
     const select = resolver.select;
-    spyOn(resolver, "select").and.callFake(async (options) => {
+    t.mock.method(resolver, "select", async (options) => {
       const selected = await select(options);
-      expect(selected.source).toBe("configured");
+      assert.equal(selected.source, "configured");
       throw new Error("Selected configured library");
     });
-    spyOn(server, "resolveRuntime").and.resolveTo({ path: process.execPath, kind: "executable" });
+    t.mock.method(
+      server,
+      "resolveRuntime",
+      (
+        (value) => async () =>
+          value
+      )({ path: process.execPath, kind: "executable" }),
+    );
     const context = resolutionContext({ ...fixture, getManagedServer, resolver });
-    await expectAsync(
+    await assert.rejects(
       server.resolveServer(context, {
         serverPath: process.execPath,
         libraryPath: fixture.rootPath,
       }),
-    ).toBeRejectedWithError("Selected configured library");
-    expect(getManagedServer).not.toHaveBeenCalled();
-    await expectAsync(
-      server.resolveServer(context, { serverPath: process.execPath }),
-    ).toBeRejectedWithError("Corrupt managed record");
+      { message: "Selected configured library" },
+    );
+    assert.equal(getManagedServer.mock.callCount(), 0);
+    await assert.rejects(server.resolveServer(context, { serverPath: process.execPath }), {
+      message: "Corrupt managed record",
+    });
   });
 
-  it("refuses CRAN mirror schemes that cannot serve package downloads", async () => {
-    spyOn(server, "resolveRuntime").and.resolveTo({ path: process.execPath, kind: "executable" });
-    await expectAsync(
+  it("refuses CRAN mirror schemes that cannot serve package downloads", async (t) => {
+    t.mock.method(
+      server,
+      "resolveRuntime",
+      (
+        (value) => async () =>
+          value
+      )({ path: process.execPath, kind: "executable" }),
+    );
+    await assert.rejects(
       server.installServer(
         { storagePath: fixture.rootPath, api: { setServerInstallationStatus() {} } },
         { cranMirror: "file:///tmp/cran" },
       ),
-    ).toBeRejectedWithError(/HTTP or HTTPS/);
+      { message: /HTTP or HTTPS/ },
+    );
   });
 });
 
@@ -169,7 +201,7 @@ describe("ide-r adapter services and configuration", () => {
   let main, adapter, disposable, cleanup;
   beforeEach(async () => {
     main = (await lumine.packages.activatePackage("ide-r")).mainModule;
-    cleanup = jasmine.createSpy("removeAdapter");
+    cleanup = mock.fn();
     disposable = main.consumeIde({
       registerAdapter(value) {
         adapter = value;
@@ -193,30 +225,30 @@ describe("ide-r adapter services and configuration", () => {
   });
 
   it("registers only R and returns cleanup for the exact consumed-service edge", () => {
-    expect(adapter.id).toBe("ide-r");
-    expect(adapter.grammarScopes).toEqual(["source.r"]);
-    expect(adapter.restartKeyPaths).toEqual(["ide-r.serverPath", "ide-r.libraryPath"]);
+    assert.equal(adapter.id, "ide-r");
+    assert.deepEqual(adapter.grammarScopes, ["source.r"]);
+    assert.deepEqual(adapter.restartKeyPaths, ["ide-r.serverPath", "ide-r.libraryPath"]);
     disposable.dispose();
-    expect(cleanup).toHaveBeenCalled();
+    assert.notEqual(cleanup.mock.callCount(), 0);
   });
 
   it("keeps provider edges independent and reacquires the module after reload", async () => {
-    const secondCleanup = jasmine.createSpy("secondCleanup");
+    const secondCleanup = mock.fn();
     const second = main.consumeIde({
       registerAdapter() {
         return { dispose: secondCleanup };
       },
     });
     disposable.dispose();
-    expect(secondCleanup).not.toHaveBeenCalled();
+    assert.equal(secondCleanup.mock.callCount(), 0);
     second.dispose();
     const packagePath = lumine.packages.getActivePackage("ide-r").path;
     await lumine.packages.deactivatePackage("ide-r");
     await lumine.packages.unloadPackage("ide-r");
     await lumine.packages.loadPackage(packagePath);
     const current = (await lumine.packages.activatePackage("ide-r")).mainModule;
-    expect(current).not.toBe(main);
-    expect(current.provideBackgroundTips().packageName).toBe("ide-r");
+    assert.notEqual(current, main);
+    assert.equal(current.provideBackgroundTips().packageName, "ide-r");
     main = current;
   });
 
@@ -235,25 +267,28 @@ describe("ide-r adapter services and configuration", () => {
       index_mode: "off",
       inlay_hints_minimum_arguments: 1,
     };
-    expect(adapter.getSettings()).toEqual({ r: { lsp: expected } });
-    expect(adapter.getWorkspaceConfiguration).toBeUndefined();
+    assert.deepEqual(adapter.getSettings(), { r: { lsp: expected } });
+    assert.equal(adapter.getWorkspaceConfiguration, undefined);
   });
 
   it("suppresses reference lenses that require VS Code client commands", () => {
     const original = { codeLensProvider: { resolveProvider: true }, hoverProvider: true };
     const transformed = adapter.transformServerCapabilities(original);
-    expect(transformed.codeLensProvider).toBe(false);
-    expect(original.codeLensProvider.resolveProvider).toBe(true);
-    expect(transformed.hoverProvider).toBe(true);
-    expect(adapter.features.codeLens).toBe(false);
-    expect(require("../package.json").configSchema.features.properties.codeLens).toBeUndefined();
+    assert.equal(transformed.codeLensProvider, false);
+    assert.equal(original.codeLensProvider.resolveProvider, true);
+    assert.equal(transformed.hoverProvider, true);
+    assert.equal(adapter.features.codeLens, false);
+    assert.equal(
+      require("../../package.json").configSchema.features.properties.codeLens,
+      undefined,
+    );
   });
 
-  it("reports missing R or languageserver through the shared hub", async () => {
-    const server = require("../lib/server");
-    spyOn(server, "resolveServer").and.resolveTo(null);
+  it("reports missing R or languageserver through the shared hub", async (t) => {
+    const server = require("../../lib/server");
+    t.mock.method(server, "resolveServer", async () => null);
     let registered;
-    const missing = jasmine.createSpy("missing");
+    const missing = mock.fn();
     const edge = main.consumeIde({
       registerAdapter(value) {
         registered = value;
@@ -262,10 +297,10 @@ describe("ide-r adapter services and configuration", () => {
       reportMissingServer: missing,
     });
     try {
-      expect(await registered.resolveServer({ rootPath: "/project" })).toBeNull();
-      const args = missing.calls.mostRecent().args;
-      expect(args[0]).toBe("ide-r");
-      expect(typeof args[1].description).toBe("string");
+      assert.equal(await registered.resolveServer({ rootPath: "/project" }), null);
+      const args = missing.mock.calls.at(-1).arguments;
+      assert.equal(args[0], "ide-r");
+      assert.equal(typeof args[1].description, "string");
     } finally {
       edge.dispose();
     }

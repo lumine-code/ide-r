@@ -1,3 +1,6 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { isDeepStrictEqual } = require("node:util");
 const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
@@ -7,11 +10,13 @@ const { promisify } = require("node:util");
 
 describe("R installation process retirement", () => {
   let server, directory, child, complete;
-  beforeEach(async () => {
+  beforeEach(async (t) => {
     await lumine.packages.deactivatePackage("ide-r");
     if (lumine.packages.isPackageLoaded("ide-r")) await lumine.packages.unloadPackage("ide-r");
     child = new EventEmitter();
-    const execute = spyOn(childProcess, "execFile").and.callFake(
+    const execute = t.mock.method(
+      childProcess,
+      "execFile",
       (_command, _args, _options, callback) => {
         complete = callback;
         return child;
@@ -30,8 +35,15 @@ describe("R installation process retirement", () => {
         }),
       );
     await lumine.packages.activatePackage("ide-r");
-    server = require("../lib/server");
-    spyOn(server, "resolveRuntime").and.resolveTo({ path: "controlled-rscript" });
+    server = require("../../lib/server");
+    t.mock.method(
+      server,
+      "resolveRuntime",
+      (
+        (value) => async () =>
+          value
+      )({ path: "controlled-rscript" }),
+    );
     directory = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "r-install-close-")));
   });
   afterEach(async () => {
@@ -58,25 +70,25 @@ describe("R installation process retirement", () => {
         settled = true;
       },
     );
-    await conditionPromise(() => childProcess.execFile.calls.any());
+    await conditionPromise(() => childProcess.execFile.mock.callCount() > 0);
     controller.abort(reason);
     complete(reason, "", "");
     try {
       await new Promise(setImmediate);
-      expect(settled).toBe(false);
-      expect(fs.existsSync(path.join(directory, "library"))).toBe(true);
+      assert.equal(settled, false);
+      assert.equal(fs.existsSync(path.join(directory, "library")), true);
     } finally {
       child.emit("close", null, "SIGTERM");
       await observed;
     }
-    await expectAsync(pending).toBeRejectedWith(reason);
+    await assert.rejects(pending, (error) => isDeepStrictEqual(error, reason));
   });
   it("preserves the live process failure and its stdout and stderr diagnostics", async () => {
     const pending = server.installServer({
       storagePath: directory,
       api: { resolver: {}, setServerInstallationStatus() {} },
     });
-    await conditionPromise(() => childProcess.execFile.calls.any());
+    await conditionPromise(() => childProcess.execFile.mock.callCount() > 0);
     const failure = Object.assign(new Error("R install failed"), { code: 2 });
     complete(failure, "Controlled output", "Controlled diagnostic");
     child.emit("close", 2, null);
@@ -86,10 +98,10 @@ describe("R installation process retirement", () => {
     } catch (error) {
       rejected = error;
     }
-    expect(rejected).toBe(failure);
-    expect(rejected?.stdout).toBe("Controlled output");
-    expect(rejected?.stderr).toBe("Controlled diagnostic");
-    expect(rejected?.code).toBe(2);
+    assert.equal(rejected, failure);
+    assert.equal(rejected?.stdout, "Controlled output");
+    assert.equal(rejected?.stderr, "Controlled diagnostic");
+    assert.equal(rejected?.code, 2);
   });
   for (const [name, report] of [
     ["server-only", "LUMINE_SERVER_VERSION=0.3.20\n"],
@@ -103,10 +115,10 @@ describe("R installation process retirement", () => {
         storagePath: directory,
         api: { resolver: {}, setServerInstallationStatus() {} },
       });
-      await conditionPromise(() => childProcess.execFile.calls.any());
+      await conditionPromise(() => childProcess.execFile.mock.callCount() > 0);
       complete(null, report, "");
       child.emit("close", 0, null);
-      await expectAsync(pending).toBeRejectedWithError(/verifying the styler and lintr/);
+      await assert.rejects(pending, { message: /verifying the styler and lintr/ });
     });
   }
   it("accepts a closed installation with the exact verified feature backends", async () => {
@@ -114,14 +126,14 @@ describe("R installation process retirement", () => {
       storagePath: directory,
       api: { resolver: {}, setServerInstallationStatus() {} },
     });
-    await conditionPromise(() => childProcess.execFile.calls.any());
+    await conditionPromise(() => childProcess.execFile.mock.callCount() > 0);
     complete(
       null,
       "LUMINE_BACKENDS_VERIFIED=styler>=1.5.1;lintr>=3.3.0-1\nLUMINE_SERVER_VERSION=0.3.20\n",
       "",
     );
     child.emit("close", 0, null);
-    expect(await pending).toEqual({
+    assert.deepEqual(await pending, {
       version: "0.3.20",
       module: path.join("library", "languageserver", "DESCRIPTION"),
     });
